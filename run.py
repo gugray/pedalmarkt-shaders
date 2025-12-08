@@ -17,34 +17,12 @@ scene_names = [
 async def main():
   parser = argparse.ArgumentParser()
   parser.add_argument(
-      "-f",
-      "--fullscreen",
-      type=bool,
-      action=argparse.BooleanOptionalAction,
-      default=False,
-      help="fullscreen mode, window size arguments will be ignored (default: %(default)s)",
-  )
-  parser.add_argument(
       "-a",
       "--audio",
       type=bool,
       action=argparse.BooleanOptionalAction,
       default=False,
       help='enable audio input and add audio-reactive "scope" scene (default: %(default)s)',
-  )
-  parser.add_argument(
-      "-ww",
-      "--width",
-      type=int,
-      default=400,
-      help="window width (default: %(default)s)",
-  )
-  parser.add_argument(
-      "-wh",
-      "--height",
-      type=int,
-      default=300,
-      help="window height (default: %(default)s)",
   )
   parser.add_argument(
       "-s",
@@ -55,7 +33,7 @@ async def main():
   args = parser.parse_args()
   scene_idx = None
 
-  if args.scene.isdecimal():
+  if args.scene and args.scene.isdecimal():
     scene_idx = int(args.scene.idx)
     if scene_idx < 0 and scene_idx >= len(scene_names):
       scene_idx = None
@@ -66,49 +44,16 @@ async def main():
         scene_idx = i
         break
 
-  cmd = [
-      "glslViewer",
-      "src/main.frag",
-      "-u_perryMonochrome",
-      "assets/perry-monochrome.png",
-      "-u_paperTexture",
-      "assets/paper.jpg",
-      "-u_textTexture",
-      "assets/pedal-expo-text.png",
-      "-fps",
-      "12",
-      "--noncurses",
-      "--nocursor",
-      # '-f',
-      # '-w', '400', '-h', '300',
-      # '--audio',
-  ]
-
-  if args.fullscreen:
-    cmd.append("-f")
-
+  audio = False
   if args.audio:
-    cmd.append("-a")
+    audio = True
 
-  if not args.fullscreen and args.width > 0 and args.height > 0:
-    cmd.append("-w")
-    cmd.append(str(args.width))
-    cmd.append("-h")
-    cmd.append(str(args.height))
+  stop_x11()
+  start_x11()
 
-  print(cmd)
-
-  proc = subprocess.Popen(
-      cmd,
-      stdin=subprocess.PIPE,
-      encoding="utf8",
-      env={
-          "DISPLAY": ":0.0",
-          "PATH": os.environ["PATH"],
-      },
-  )
-
+  proc = start_glsl_viewer(audio)
   await asyncio.sleep(1)
+
   scope_scene = 0
   text_scene = 5
   skip_text_scene = False
@@ -120,7 +65,7 @@ async def main():
     skip_text_scene = True
     other_scenes = [scene_idx]
 
-  if args.audio:
+  if audio:
     other_scenes.append(scope_scene)
 
   while True:
@@ -135,6 +80,63 @@ async def main():
 
     await asyncio.sleep(32)
 
+    proc.terminate()
+    proc.wait()
+    stop_x11()
+    proc = run_standalone("shanat")
+    await asyncio.sleep(32)
+    proc.terminate()
+    proc.wait()
+    start_x11()
+    proc = start_glsl_viewer(audio)
+    await asyncio.sleep(1)
+
+
+def stop_x11():
+  pp = subprocess.Popen(["scripts/stop-x11.sh"])
+  pp.wait()
+
+
+def start_x11():
+  pp = subprocess.Popen(["scripts/start-x11.sh"])
+  pp.wait()
+
+
+def run_standalone(name):
+  pp = subprocess.Popen("standalone/" + name)
+  return pp
+
+
+def start_glsl_viewer(audio):
+  cmd = [
+      "glslViewer", "src/main.frag",
+      # "--fullscreen",
+      "--undecorated",
+      "-w", "720",
+      "-h", "576",
+      "-fps", "12",
+      "-u_perryMonochrome", "assets/perry-monochrome.png",
+      "-u_paperTexture", "assets/paper.jpg",
+      "-u_textTexture", "assets/pedal-expo-text.png",
+  ]
+
+  if audio:
+    cmd.append("-a")
+
+  print(cmd)
+
+  proc = subprocess.Popen(
+      cmd,
+      stdin=subprocess.PIPE,
+      encoding="utf8",
+      env={
+          "DISPLAY": ":0",
+          "XAUTHORITY": "/home/gabor/.Xauthority",
+          "PATH": os.environ["PATH"],
+      },
+  )
+
+  return proc
 
 def show_scene(proc, scene, prev_scene):
   if scene == prev_scene:
